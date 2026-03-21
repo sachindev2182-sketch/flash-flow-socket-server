@@ -26,39 +26,34 @@ const io = new Server(server, {
 
 const PORT = process.env.PORT || 3001;
 
-// Health check endpoint
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', message: 'Socket.IO server is running' });
 });
 
-// Store connected users
 const connectedUsers = new Map();
 
 io.on('connection', (socket) => {
   console.log('New client connected:', socket.id);
 
-  // Send immediate acknowledgment
   socket.emit('connected', { id: socket.id, message: 'Connected to server' });
 
-  // Handle user authentication
   socket.on('user-authenticated', (userId) => {
     if (userId) {
       connectedUsers.set(userId, socket.id);
       socket.userId = userId;
-      console.log(`👤 User ${userId} connected`);
+      console.log(` User ${userId} connected`);
       socket.emit('authenticated', { success: true });
     }
   });
 
-  // Handle chat message - FORWARD to Next.js API
   socket.on('send-message', async (data) => {
-    console.log('Message received:', data.message?.substring(0, 30));
+    console.log('Action received:', data.action || data.message);
     
     try {
-      const { message, userId, token } = data;
+      const { message, action, metadata, userId, sessionId, token } = data;
       
-      if (!message) {
-        socket.emit('error', { message: 'Message is required' });
+      if (!action && !message) {
+        socket.emit('error', { message: 'Action or message is required' });
         return;
       }
 
@@ -79,7 +74,7 @@ io.on('connection', (socket) => {
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ message, userId }),
+        body: JSON.stringify({ message, action, metadata, userId, sessionId }),
       });
 
       if (!response.ok) {
@@ -89,11 +84,11 @@ io.on('connection', (socket) => {
       const apiResponse = await response.json();
       console.log(' API response received, sending to client');
 
-      // Send response back to the client
       socket.emit('receive-message', {
         id: Date.now().toString(),
         role: 'assistant',
         content: apiResponse.response,
+        buttons: apiResponse.buttons || [], 
         timestamp: Date.now(),
         products: apiResponse.data?.products || [],
       });
@@ -122,3 +117,4 @@ server.listen(PORT, () => {
   console.log(` Socket.IO server running on port ${PORT}`);
   console.log(` Environment: ${process.env.NODE_ENV || 'development'}`);
 });
+
